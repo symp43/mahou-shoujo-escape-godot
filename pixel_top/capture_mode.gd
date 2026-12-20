@@ -75,18 +75,21 @@ func _start_capture_mode() -> void:
 		turret.set_process(false)
 		turret.visible = false
 
-	# Follow the controllable guard rather than the autonomous escapee.
-	var camera := player.get_node_or_null("Camera") as Camera2D
-	if camera:
-		camera.reparent(_guard)
-		camera.position = Vector2.ZERO
-		camera.reset_smoothing()
-		camera.make_current()
+	# Use a dedicated camera so the original player's camera hierarchy remains intact.
+	var camera := Camera2D.new()
+	camera.name = "CaptureCamera"
+	camera.zoom = Vector2.ONE * 4.0
+	camera.position_smoothing_enabled = true
+	camera.position_smoothing_speed = 18.0
+	_guard.add_child(camera)
+	camera.make_current()
 
 	_exit_door = $Doors/Exit
 	_exit_outward = Vector2.UP.rotated(_exit_door.global_rotation)
 	# In capture mode the target must cross the doorway, not merely reach its inner side.
 	_escape_goal = _exit_door.global_position + _exit_outward * 72.0
+	_exit_door.free_passage = true
+	_exit_door.open_for_enemy(player)
 
 	# The target is autonomous, so open traversable doors up front instead of requiring manual clicks.
 	for door in openables:
