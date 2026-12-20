@@ -1600,7 +1600,7 @@ func movement_speed(walking: bool, posture_speed: float) -> float:
 func tethered_motion(delta: float) -> Vector2:
 	if restraint_controls or pleasure.lock_left > 0.0 or vibration_pause_left > 0.0:
 		return Vector2.ZERO
-	var keys := Input.get_vector("move_west", "move_east", "move_north", "move_south")
+	var keys := Vector2.ZERO if ai_controlled else Input.get_vector("move_west", "move_east", "move_north", "move_south")
 	var stick := movement_stick()
 	var pace: float = base_move_speed() * POSTURE_MOVEMENT[posture].move * SPEED_FACTORS[body.movement_penalty(false)]
 	return _requested_velocity(pace, delta, keys, stick) * delta
@@ -2035,12 +2035,12 @@ func _update_motion(delta: float) -> void:
 		_advance_posture(delta)
 		return
 	if bed and bed.transferring:
-		var intent := Input.get_vector("move_west", "move_east", "move_north", "move_south")
-		if reverse_mode and not uses_standing_hop() and Input.is_action_pressed("move_south"):
+		var intent := Vector2.ZERO if ai_controlled else Input.get_vector("move_west", "move_east", "move_north", "move_south")
+		if not ai_controlled and reverse_mode and not uses_standing_hop() and Input.is_action_pressed("move_south"):
 			intent = Vector2.DOWN.rotated(marker.rotation)
 		elif intent.is_zero_approx():
 			intent = movement_stick()
-		if _pointer_moves_player():
+		if not ai_controlled and _pointer_moves_player():
 			intent = global_position.direction_to(_pointer_destination())
 		bed.advance(self, delta, intent)
 		return
@@ -2051,7 +2051,7 @@ func _update_motion(delta: float) -> void:
 	if between_steps:
 		step.advance(self, delta)
 	var movement: Dictionary = POSTURE_MOVEMENT[posture]
-	var sprinting := not ai_controlled and (Input.is_action_pressed("sprint") or _touch_sprint)
+	var sprinting := (not ai_controlled and Input.is_action_pressed("sprint")) or _touch_sprint
 	var hopping := uses_standing_hop()
 	var walking := not hopping and not uses_scoot()
 	var posture_speed: float = base_move_speed() * movement.move * (SPRINT_MULTIPLIER if sprinting else 1.0)
