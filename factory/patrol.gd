@@ -59,6 +59,8 @@ var sight_cooldown := 0.0
 var reported_sighting := false
 var health: int
 var mode := Mode.PATROL
+var manual_control := false
+var manual_axis := Vector2.ZERO
 var cargo: Array[Item] = []
 # Cargo is append-only until defeat. A scan reveals only the current prefix.
 var sensed_cargo := 0
@@ -276,12 +278,25 @@ func _physics_process(delta: float) -> void:
 		if recoil.length_squared() > 0.01:
 			var motion := recoil * minf(1.0,delta*22.0)
 			recoil = Vector2.ZERO if move_and_collide(motion) else recoil-motion
+		elif manual_control:
+			_manual_steer(delta)
 		else:
 			_update_behavior(delta)
-	visible = sight.can_see(global_position, false, true)
+	visible = manual_control or sight.can_see(global_position, false, true)
 	if visible:
 		_sync_beam()
 		queue_redraw()
+
+func set_manual_axis(axis: Vector2) -> void:
+	manual_axis = axis.limit_length(1.0)
+
+func _manual_steer(delta: float) -> void:
+	var before := global_position
+	var motion := manual_axis * speed * delta
+	if not motion.is_zero_approx():
+		rotation = motion.angle()
+		move_and_collide(motion)
+	_animate_travel(delta, before.distance_to(global_position))
 
 var pursuing_decoy := false
 
