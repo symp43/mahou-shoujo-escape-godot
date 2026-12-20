@@ -60,6 +60,8 @@ func _start_capture_mode() -> void:
 		if unit is Patrol and unit != _guard:
 			unit.set_physics_process(false)
 			unit.set_process(false)
+			unit.collision_layer = 0
+			unit.collision_mask = 0
 			unit.visible = false
 	_guard.manual_control = true
 	_guard.manual_axis = Vector2.ZERO
@@ -73,6 +75,9 @@ func _start_capture_mode() -> void:
 	for turret in $PatrolEncounter.turrets:
 		turret.set_physics_process(false)
 		turret.set_process(false)
+		if turret is CollisionObject2D:
+			turret.collision_layer = 0
+			turret.collision_mask = 0
 		turret.visible = false
 
 	# Use a dedicated camera so the original player's camera hierarchy remains intact.
@@ -117,7 +122,12 @@ func _escape_panel_moved(sweep: Rect2, layers: int) -> void:
 		_escape_grid.door_moved(sweep, layers)
 
 func _physics_process(delta: float) -> void:
-	if not is_instance_valid(_guard) or _finished:
+	if not is_instance_valid(_guard):
+		return
+	if Input.is_action_just_pressed("ui_cancel"):
+		get_tree().change_scene_to_file("res://factory/title_screen.tscn")
+		return
+	if _finished:
 		return
 
 	var axis := Input.get_vector("move_west", "move_east", "move_north", "move_south")
@@ -126,10 +136,6 @@ func _physics_process(delta: float) -> void:
 
 	if Input.is_action_just_pressed("interact"):
 		_try_capture()
-	if Input.is_action_just_pressed("ui_cancel"):
-		get_tree().change_scene_to_file("res://factory/title_screen.tscn")
-		return
-
 	_update_escape_ai(delta)
 	var distance := _guard.global_position.distance_to(player.global_position)
 	var exit_offset: Vector2 = player.global_position - _exit_door.global_position
