@@ -333,6 +333,7 @@ var _touch_tap: StringName
 var _prefer_hop := true
 var _prefer_scoot := false
 var reverse_mode := false
+var ai_controlled := false
 var _pending_posture := -1
 var posture: Posture = Posture.STANDING
 var crouch_pickup := {}
@@ -1517,6 +1518,8 @@ func set_touch_axis(axis: Vector2, sprinting: bool) -> void:
 	_touch_axis = axis
 
 func movement_stick() -> Vector2:
+	if ai_controlled:
+		return _touch_axis
 	if not _touch_axis.is_zero_approx():
 		if jump_preparation and uses_standing_hop() and (_touch_tap == &"" or _held_hop_key != _touch_tap):
 			return Vector2.ZERO
@@ -1527,7 +1530,7 @@ func _keyboard_hop_requested(keys: Vector2) -> bool:
 	return not keys.is_zero_approx() and (not jump_preparation or (_held_hop_key != &"" and Input.is_action_pressed(_held_hop_key)))
 
 func _end_hops_if_input_released() -> void:
-	var keys := Input.get_vector("move_west", "move_east", "move_north", "move_south")
+	var keys := Vector2.ZERO if ai_controlled else Input.get_vector("move_west", "move_east", "move_north", "move_south")
 	if _keyboard_hop_requested(keys) or _pointer_moves_player():
 		return
 	if movement_stick().is_zero_approx():
@@ -2048,7 +2051,7 @@ func _update_motion(delta: float) -> void:
 	if between_steps:
 		step.advance(self, delta)
 	var movement: Dictionary = POSTURE_MOVEMENT[posture]
-	var sprinting := Input.is_action_pressed("sprint") or _touch_sprint
+	var sprinting := not ai_controlled and (Input.is_action_pressed("sprint") or _touch_sprint)
 	var hopping := uses_standing_hop()
 	var walking := not hopping and not uses_scoot()
 	var posture_speed: float = base_move_speed() * movement.move * (SPRINT_MULTIPLIER if sprinting else 1.0)
@@ -2064,7 +2067,7 @@ func _update_motion(delta: float) -> void:
 		var arc := clampf(_pending_swivel, -limit, limit)
 		_pivot_grip(arc)
 		_pending_swivel -= arc
-	var backing := reverse_mode and not hopping and (Input.is_action_pressed("move_south") or stick.y > 0.5)
+	var backing := not ai_controlled and reverse_mode and not hopping and (Input.is_action_pressed("move_south") or stick.y > 0.5)
 	var backward := Vector2.DOWN.rotated(marker.rotation) if _grip_reverse_axis.is_zero_approx() else _grip_reverse_axis
 	var input_speed := move_speed * cast_move_factor if walking else move_speed
 	var requested := backward * input_speed if backing else _requested_velocity(input_speed, delta, keys, stick)
@@ -2098,7 +2101,7 @@ func _update_motion(delta: float) -> void:
 		else:
 			zipper_hook.pull(requested / move_speed, delta)
 		return
-	var pointer_active := not backing and _pointer_moves_player()
+	var pointer_active := not ai_controlled and not backing and _pointer_moves_player()
 	var input_amount := requested.length() / move_speed
 	if hopping:
 		var keyboard_hop := _keyboard_hop_requested(keys)
