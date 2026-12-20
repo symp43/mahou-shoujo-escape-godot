@@ -2057,12 +2057,12 @@ func _update_motion(delta: float) -> void:
 	var posture_speed: float = base_move_speed() * movement.move * (SPRINT_MULTIPLIER if sprinting else 1.0)
 	var move_speed := movement_speed(walking, posture_speed)
 	var stick := movement_stick()
-	var keys := Input.get_vector("move_west", "move_east", "move_north", "move_south")
+	var keys := Vector2.ZERO if ai_controlled else Input.get_vector("move_west", "move_east", "move_north", "move_south")
 	if _drag_goal.is_valid() and (not stick.is_zero_approx() or not keys.is_zero_approx()):
 		pointer_steering = false
 		_drag_needs_origin = true
 		_pending_swivel = 0.0
-	elif _pointer_moves_player() and _mouse_swivel.is_valid() and not exhausted and not is_zero_approx(_pending_swivel):
+	elif not ai_controlled and _pointer_moves_player() and _mouse_swivel.is_valid() and not exhausted and not is_zero_approx(_pending_swivel):
 		var limit := deg_to_rad(turn_speed_degrees) * float(movement.turn) * delta
 		var arc := clampf(_pending_swivel, -limit, limit)
 		_pivot_grip(arc)
