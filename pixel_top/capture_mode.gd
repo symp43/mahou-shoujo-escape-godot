@@ -12,6 +12,7 @@ const REPATH_SECONDS := 0.55
 
 var _guard: Patrol
 var _escape_grid
+var _escape_grid_ready := false
 var _escape_paths := PatrolPaths.new()
 var _escape_goal := Vector2.ZERO
 var _escape_target := Vector2.ZERO
@@ -65,7 +66,7 @@ func _start_capture_mode() -> void:
 			unit.visible = false
 	_guard.manual_control = true
 	_guard.manual_axis = Vector2.ZERO
-	_guard.speed = 68.0
+	_guard.speed = 78.0
 	_guard.mode = Patrol.Mode.PATROL
 	_guard.flight_height = Actor.Item.Height.MEDIUM
 	_guard.set_physics_process(true)
@@ -131,12 +132,17 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var axis := Input.get_vector("move_west", "move_east", "move_north", "move_south")
-	_guard.speed = 92.0 if Input.is_action_pressed("sprint") else 68.0
+	_guard.speed = 110.0 if Input.is_action_pressed("sprint") else 78.0
 	_guard.set_manual_axis(axis)
 
 	if Input.is_action_just_pressed("interact"):
 		_try_capture()
-	_update_escape_ai(delta)
+	if not _escape_grid_ready:
+		_escape_grid_ready = _escape_grid.build_rows(48)
+		player.set_touch_axis(Vector2.ZERO, false)
+		_hint.text = "正在扫描工厂通道……"
+	else:
+		_update_escape_ai(delta)
 	var distance := _guard.global_position.distance_to(player.global_position)
 	var exit_offset: Vector2 = player.global_position - _exit_door.global_position
 	if exit_offset.dot(_exit_outward) >= 30.0:
