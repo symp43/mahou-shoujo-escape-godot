@@ -81,8 +81,17 @@ func _start_capture_mode() -> void:
 		camera.reset_smoothing()
 		camera.make_current()
 
-	var outward := Vector2.UP.rotated($Doors/Exit.global_rotation)
-	_escape_goal = $Doors/Exit.global_position - outward * 42.0
+	var exit_door := $Doors/Exit
+	var outward := Vector2.UP.rotated(exit_door.global_rotation)
+	# In capture mode the target must cross the doorway, not merely reach its inner side.
+	_escape_goal = exit_door.global_position + outward * 72.0
+
+	# The target is autonomous, so open traversable doors up front instead of requiring manual clicks.
+	for door in openables:
+		if door.has_method("open_for_enemy"):
+			if door is preload("res://factory/access_door.gd"):
+				door.free_passage = true
+			door.open_for_enemy(player)
 	_escape_target = _escape_goal
 
 	_escape_grid = PatrolPaths.Grid.new(
@@ -118,7 +127,8 @@ func _physics_process(delta: float) -> void:
 
 	_update_escape_ai(delta)
 	var distance := _guard.global_position.distance_to(player.global_position)
-	if player.global_position.distance_to($Doors/Exit.global_position) <= ESCAPE_RANGE:
+	var exit_offset: Vector2 = player.global_position - exit_door.global_position
+	if exit_offset.dot(outward) >= 30.0:
 		_finish_round(false)
 	elif distance <= CAPTURE_RANGE and _guard.has_line_to(player.global_position):
 		_hint.text = "目标就在附近：按 E 抓捕"
