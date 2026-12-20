@@ -72,6 +72,9 @@ func _start_capture_mode() -> void:
 	_guard.set_physics_process(true)
 	_guard.set_process(true)
 
+	# Stop the encounter manager from dispatching patrols or closing doors behind the target.
+	$PatrolEncounter.set_physics_process(false)
+
 	# The normal mode deploys automated turrets; disable them for a fair player-vs-AI round.
 	for turret in $PatrolEncounter.turrets:
 		turret.set_physics_process(false)
