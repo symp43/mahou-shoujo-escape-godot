@@ -49,6 +49,7 @@ var layout_revision := Vaults.REVISION
 var _pickup_scan := 0.0
 var prior_duct: Array
 var resume_data := {}
+var capture_mode := false
 @export var debug_factory:=false:
 	set(value): debug_factory = value and preload("res://factory/build_mode.gd").allows_tools()
 var card_rooms:Dictionary={}
@@ -1186,6 +1187,7 @@ func _show_overview()->void:
 	get_tree().paused=true
 
 func _input(event:InputEvent)->void:
+	if capture_mode: return
 	if get_tree().paused:return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_M:
 		if player.restraint_controls:return
@@ -1270,6 +1272,7 @@ func _use_remote()->void:
 	player.action_resolved.emit(used)
 
 func _unhandled_input(event:InputEvent)->void:
+	if capture_mode: return
 	if event.is_action_pressed("use_remote"):
 		_use_remote()
 		get_viewport().set_input_as_handled()
