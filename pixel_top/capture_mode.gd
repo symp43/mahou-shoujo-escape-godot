@@ -32,13 +32,19 @@ func _ready() -> void:
 	_start_capture_mode()
 
 func _start_capture_mode() -> void:
-	# Keep the original map and its world systems, but remove the survivor HUD.
-	var location_ui := get_node_or_null("Overlay/Location")
-	if location_ui:
-		location_ui.hide()
-	var fall_ui := get_node_or_null("Overlay/FallHUD")
-	if fall_ui:
-		fall_ui.hide()
+	# This mode has its own compact HUD. Stop the original survivor UI and
+	# perception scans as well as hiding them; hiding alone does not stop _process().
+	for path in ["Overlay/Location", "Overlay/FallHUD", "Perception"]:
+		var inactive := get_node_or_null(path)
+		if inactive:
+			inactive.hide()
+			inactive.process_mode = Node.PROCESS_MODE_DISABLED
+
+	# Ground pickups and the normal encounter manager are not used in this mode.
+	# They otherwise keep running normal-game callbacks behind the capture scene.
+	for pickup in $GroundItems.get_children():
+		pickup.set_process(false)
+		pickup.set_physics_process(false)
 
 	player.ai_controlled = true
 	player.set_process_input(false)
@@ -73,6 +79,7 @@ func _start_capture_mode() -> void:
 	_guard.set_process(true)
 
 	# Stop the encounter manager from dispatching patrols or closing doors behind the target.
+	$PatrolEncounter.set_process(false)
 	$PatrolEncounter.set_physics_process(false)
 
 	# The normal mode deploys automated turrets; disable them for a fair player-vs-AI round.
@@ -141,7 +148,9 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed("interact"):
 		_try_capture()
 	if not _escape_grid_ready:
-		_escape_grid_ready = _escape_grid.build_rows(48)
+		# A 48-row batch covered ~20,000 cells in one physics tick and could
+		# make the window appear frozen. Build only two rows per tick instead.
+		_escape_grid_ready = _escape_grid.build_rows(2)
 		player.set_touch_axis(Vector2.ZERO, false)
 		_hint.text = "正在扫描工厂通道……"
 	else:
