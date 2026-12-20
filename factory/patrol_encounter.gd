@@ -27,6 +27,7 @@ var alert := Alert.new()
 const Security := preload("res://factory/security.gd")
 var security := Security.new(self)
 var _factory_shift := false
+var capture_mode := false
 var _scheduled_patrols := false
 var _return_point: Vector2
 const Vaults := preload("res://factory/vaults.gd")
@@ -206,6 +207,8 @@ func start_shift(point: Vector2, initial_alert: int, debug_factory := false, res
 		_spawn(_posts[i].kind, i)
 	alert.change(initial_alert)
 	_update_roster()
+	if capture_mode:
+		return
 	# Starting gear is one snapshot, not a sequence of hits and floating labels.
 	actor.body.set_block_signals(true)
 	apply_custody()
