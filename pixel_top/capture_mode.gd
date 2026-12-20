@@ -3,9 +3,9 @@ extends "res://pixel_top/stage.gd"
 const Actor := preload("res://player/player.gd")
 const Patrol := preload("res://factory/patrol.gd")
 const PatrolPaths := preload("res://factory/patrol_paths.gd")
+const AccessDoor := preload("res://factory/access_door.gd")
 
 const CAPTURE_RANGE := 34.0
-const ESCAPE_RANGE := 54.0
 const THREAT_RANGE := 190.0
 const FLEE_DISTANCE := 150.0
 const REPATH_SECONDS := 0.55
@@ -15,6 +15,8 @@ var _escape_grid
 var _escape_paths := PatrolPaths.new()
 var _escape_goal := Vector2.ZERO
 var _escape_target := Vector2.ZERO
+var _exit_outward := Vector2.RIGHT
+var _exit_door: AccessDoor
 var _repath_left := 0.0
 var _finished := false
 var _status: Label
@@ -81,16 +83,16 @@ func _start_capture_mode() -> void:
 		camera.reset_smoothing()
 		camera.make_current()
 
-	var exit_door := $Doors/Exit
-	var outward := Vector2.UP.rotated(exit_door.global_rotation)
+	_exit_door = $Doors/Exit
+	_exit_outward = Vector2.UP.rotated(_exit_door.global_rotation)
 	# In capture mode the target must cross the doorway, not merely reach its inner side.
-	_escape_goal = exit_door.global_position + outward * 72.0
+	_escape_goal = _exit_door.global_position + _exit_outward * 72.0
 
 	# The target is autonomous, so open traversable doors up front instead of requiring manual clicks.
 	for door in openables:
+		if door is AccessDoor:
+			door.free_passage = true
 		if door.has_method("open_for_enemy"):
-			if door is preload("res://factory/access_door.gd"):
-				door.free_passage = true
 			door.open_for_enemy(player)
 	_escape_target = _escape_goal
 
@@ -127,8 +129,8 @@ func _physics_process(delta: float) -> void:
 
 	_update_escape_ai(delta)
 	var distance := _guard.global_position.distance_to(player.global_position)
-	var exit_offset: Vector2 = player.global_position - exit_door.global_position
-	if exit_offset.dot(outward) >= 30.0:
+	var exit_offset: Vector2 = player.global_position - _exit_door.global_position
+	if exit_offset.dot(_exit_outward) >= 30.0:
 		_finish_round(false)
 	elif distance <= CAPTURE_RANGE and _guard.has_line_to(player.global_position):
 		_hint.text = "目标就在附近：按 E 抓捕"
