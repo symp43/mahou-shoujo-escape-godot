@@ -1,0 +1,211 @@
+extends "res://pixel_top/stage.gd"
+
+const Actor := preload("res://player/player.gd")
+const Patrol := preload("res://factory/patrol.gd")
+const PatrolPaths := preload("res://factory/patrol_paths.gd")
+const Finish := preload("res://factory/interface_finish.gd")
+
+const CAPTURE_RANGE := 34.0
+const ESCAPE_RANGE := 54.0
+const THREAT_RANGE := 190.0
+const FLEE_DISTANCE := 150.0
+const REPATH_SECONDS := 0.55
+
+var _guard: Patrol
+var _escape_grid
+var _escape_paths := PatrolPaths.new()
+var _escape_goal := Vector2.ZERO
+var _escape_target := Vector2.ZERO
+var _repath_left := 0.0
+var _finished := false
+var _result_text := ""
+var _status: Label
+var _hint: Label
+
+func _enter_tree() -> void:
+	capture_mode = true
+	super()
+
+func _ready() -> void:
+	super()
+	_start_capture_mode()
+
+func _start_capture_mode() -> void:
+	# Keep the original map and its world systems, but remove the survivor HUD.
+	var location_ui := get_node_or_null("Overlay/Location")
+	if location_ui:
+		location_ui.hide()
+	var fall_ui := get_node_or_null("Overlay/FallHUD")
+	if fall_ui:
+		fall_ui.hide()
+
+	player.ai_controlled = true
+	player.set_process_input(false)
+	player.pointer_steering = false
+	player.jump_preparation = false
+	player._prefer_hop = false
+	player.set_touch_axis(Vector2.ZERO, false)
+
+	_guard = get_node_or_null("Patrols/HallDrone") as Patrol
+	if not is_instance_valid(_guard):
+		for candidate in $Patrols.get_children():
+			if candidate is Patrol:
+				_guard = candidate
+				break
+	if not is_instance_valid(_guard):
+		push_error("Capture mode could not find a patrol unit.")
+		return
+
+	for unit in $Patrols.get_children():
+		if unit is Patrol and unit != _guard:
+			unit.set_physics_process(false)
+			unit.set_process(false)
+			unit.visible = false
+	_guard.manual_control = true
+	_guard.manual_axis = Vector2.ZERO
+	_guard.speed = 68.0
+	_guard.mode = Patrol.Mode.PATROL
+	_guard.flight_height = Actor.Item.Height.MEDIUM
+	_guard.set_physics_process(true)
+	_guard.set_process(true)
+
+	# Follow the controllable guard rather than the autonomous escapee.
+	var camera := player.get_node_or_null("Camera") as Camera2D
+	if camera:
+		camera.reparent(_guard)
+		camera.position = Vector2.ZERO
+		camera.reset_smoothing()
+		camera.make_current()
+
+	var outward := Vector2.UP.rotated($Doors/Exit.global_rotation)
+	_escape_goal = $Doors/Exit.global_position - outward * 42.0
+	_escape_target = _escape_goal
+
+	_escape_grid = PatrolPaths.Grid.new(
+		get_world_2d(),
+		$Floor.view_bounds(),
+		Actor.RIM_RADIUS,
+		player.collision_mask
+	)
+	_escape_grid.query.exclude = $PatrolEncounter._path_exclusions.duplicate()
+	for door in openables:
+		if door.has_signal("panel_moved"):
+			door.panel_moved.connect(_escape_panel_moved.bind(door.map_pointer_bounds(), door.collision_layer))
+
+	_make_capture_hud()
+
+func _escape_panel_moved(sweep: Rect2, layers: int) -> void:
+	if _escape_grid:
+		_escape_grid.door_moved(sweep, layers)
+
+func _physics_process(delta: float) -> void:
+	if not is_instance_valid(_guard) or _finished:
+		return
+
+	var axis := Input.get_vector("move_west", "move_east", "move_north", "move_south")
+	_guard.speed = 92.0 if Input.is_action_pressed("sprint") else 68.0
+	_guard.set_manual_axis(axis)
+
+	if Input.is_action_just_pressed("interact"):
+		_try_capture()
+	if Input.is_action_just_pressed("ui_cancel"):
+		get_tree().change_scene_to_file("res://factory/title_screen.tscn")
+		return
+
+	_update_escape_ai(delta)
+	var distance := _guard.global_position.distance_to(player.global_position)
+	if player.global_position.distance_to($Doors/Exit.global_position) <= ESCAPE_RANGE:
+		_finish_round(false)
+	elif distance <= CAPTURE_RANGE and _guard.has_line_to(player.global_position):
+		_hint.text = "目标就在附近：按 E 抓捕"
+	else:
+		_hint.text = "WASD 移动　Shift 加速　E 抓捕　Esc 返回"
+
+	_status.text = "目标距离  %.1f m     出口距离  %.1f m" % [
+		distance / Patrol.UNITS_PER_METRE,
+		player.global_position.distance_to($Doors/Exit.global_position) / Patrol.UNITS_PER_METRE
+	]
+
+func _update_escape_ai(delta: float) -> void:
+	_repath_left = maxf(0.0, _repath_left - delta)
+	if _repath_left <= 0.0:
+		var from_guard := player.global_position - _guard.global_position
+		var threatened := from_guard.length() <= THREAT_RANGE and _guard.has_line_to(player.global_position)
+		if threatened:
+			var flee := from_guard.normalized()
+			var toward_exit := player.global_position.direction_to(_escape_goal)
+			_escape_target = player.global_position + flee * FLEE_DISTANCE + toward_exit * 55.0
+		else:
+			_escape_target = _escape_goal
+		_repath_left = REPATH_SECONDS
+
+	var waypoint: Vector2 = _escape_paths.waypoint(
+		player.global_position,
+		_escape_target,
+		_escape_grid,
+		delta
+	)
+	var direction := player.global_position.direction_to(waypoint)
+	var sprinting := _guard.global_position.distance_to(player.global_position) < THREAT_RANGE
+	player.set_touch_axis(direction, sprinting)
+
+func _try_capture() -> void:
+	var distance := _guard.global_position.distance_to(player.global_position)
+	if distance > CAPTURE_RANGE:
+		_hint.text = "距离太远，靠近目标后再抓捕"
+		return
+	if not _guard.has_line_to(player.global_position):
+		_hint.text = "视线被障碍物挡住，先绕过去"
+		return
+	_finish_round(true)
+
+func _finish_round(captured: bool) -> void:
+	_finished = true
+	_guard.set_manual_axis(Vector2.ZERO)
+	player.set_touch_axis(Vector2.ZERO, false)
+	_result_text = "抓捕成功" if captured else "目标逃脱"
+	_hint.text = _result_text + "　·　按 Esc 返回标题"
+	_status.text = "本次行动结束"
+
+func _make_capture_hud() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+
+	var panel := PanelContainer.new()
+	panel.position = Vector2(20, 18)
+	panel.custom_minimum_size = Vector2(440, 112)
+	var skin := StyleBoxFlat.new()
+	skin.bg_color = Color("#151d2bea")
+	skin.border_color = Color("#8195b8")
+	skin.set_border_width_all(1)
+	skin.set_corner_radius_all(8)
+	skin.content_margin_left = 14
+	skin.content_margin_right = 14
+	skin.content_margin_top = 10
+	skin.content_margin_bottom = 10
+	panel.add_theme_stylebox_override("panel", skin)
+	layer.add_child(panel)
+
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 6)
+	panel.add_child(column)
+
+	var heading := Label.new()
+	heading.text = "安保行动 · 地下工厂"
+	heading.add_theme_font_size_override("font_size", 22)
+	heading.add_theme_color_override("font_color", Color("#f0d7a4"))
+	column.add_child(heading)
+
+	_status = Label.new()
+	_status.add_theme_font_size_override("font_size", 16)
+	_status.add_theme_color_override("font_color", Color("#e5eaf4"))
+	column.add_child(_status)
+
+	_hint = Label.new()
+	_hint.add_theme_font_size_override("font_size", 15)
+	_hint.add_theme_color_override("font_color", Color("#a9c9e5"))
+	column.add_child(_hint)
+
+	_hint.text = "WASD 移动　Shift 加速　E 抓捕　Esc 返回"
+	_status.text = "目标正在尝试逃离工厂"
