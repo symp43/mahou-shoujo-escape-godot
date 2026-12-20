@@ -3,7 +3,6 @@ extends "res://pixel_top/stage.gd"
 const Actor := preload("res://player/player.gd")
 const Patrol := preload("res://factory/patrol.gd")
 const PatrolPaths := preload("res://factory/patrol_paths.gd")
-const Finish := preload("res://factory/interface_finish.gd")
 
 const CAPTURE_RANGE := 34.0
 const ESCAPE_RANGE := 54.0
@@ -18,7 +17,6 @@ var _escape_goal := Vector2.ZERO
 var _escape_target := Vector2.ZERO
 var _repath_left := 0.0
 var _finished := false
-var _result_text := ""
 var _status: Label
 var _hint: Label
 
@@ -68,6 +66,12 @@ func _start_capture_mode() -> void:
 	_guard.flight_height = Actor.Item.Height.MEDIUM
 	_guard.set_physics_process(true)
 	_guard.set_process(true)
+
+	# The normal mode deploys automated turrets; disable them for a fair player-vs-AI round.
+	for turret in $PatrolEncounter.turrets:
+		turret.set_physics_process(false)
+		turret.set_process(false)
+		turret.visible = false
 
 	# Follow the controllable guard rather than the autonomous escapee.
 	var camera := player.get_node_or_null("Camera") as Camera2D
@@ -163,8 +167,8 @@ func _finish_round(captured: bool) -> void:
 	_finished = true
 	_guard.set_manual_axis(Vector2.ZERO)
 	player.set_touch_axis(Vector2.ZERO, false)
-	_result_text = "抓捕成功" if captured else "目标逃脱"
-	_hint.text = _result_text + "　·　按 Esc 返回标题"
+	var result_text := "抓捕成功" if captured else "目标逃脱"
+	_hint.text = result_text + "　·　按 Esc 返回标题"
 	_status.text = "本次行动结束"
 
 func _make_capture_hud() -> void:
