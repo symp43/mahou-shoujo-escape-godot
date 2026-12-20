@@ -660,7 +660,7 @@ func make_ui(plan:Dictionary)->void:
 	$PatrolEncounter.alert_changed.connect(_refresh_counter)
 	$PatrolEncounter.visit_changed.connect(_refresh_counter)
 	$PatrolEncounter.enemy_disabled.connect(_drop_enemy_loot)
-	$PatrolEncounter.start_shift(player.position,initial_alert,debug_factory,not resume_data.is_empty())
+	$PatrolEncounter.start_shift(player.position,initial_alert,debug_factory or capture_mode,not resume_data.is_empty())
 	_refresh_counter()
 	minimap.security=$PatrolEncounter.security
 	overview.security=$PatrolEncounter.security
