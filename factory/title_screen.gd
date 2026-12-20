@@ -153,6 +153,17 @@ func _ready() -> void:
 		_style_button(action, false)
 		action.size = Vector2(91,46)
 	_style_button(abilities, false)
+	var capture_button := Button.new()
+	capture_button.name = "CaptureMode"
+	capture_button.text = "抓捕模式 · 试玩"
+	capture_button.position = Vector2(78, 744)
+	capture_button.size = Vector2(240, 44)
+	capture_button.add_theme_font_override("font", $Menu/Location.get_theme_font("font"))
+	capture_button.add_theme_font_size_override("font_size", 19)
+	capture_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_style_button(capture_button, false)
+	$Menu.add_child(capture_button)
+	capture_button.pressed.connect(func(): get_tree().change_scene_to_file("res://pixel_top/capture_mode.tscn"))
 	var audio := Button.new()
 	audio.name = "Audio"
 	audio.text = "音量"
