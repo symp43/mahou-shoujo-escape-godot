@@ -135,7 +135,7 @@ func _enter_tree()->void:
 		elif spec[4]=="刷卡门":
 			door=AccessDoor.new()
 			# The exit uses its own scene door and always requires its card.
-			door.free_passage=debug_factory or capture_mode
+			door.free_passage=debug_factory
 			door.has_handle=false
 			door.body_push_enabled=false
 			readers.append(door)
@@ -151,7 +151,7 @@ func _enter_tree()->void:
 			card_rooms[spec[3]]=door.access_code
 			door.set_meta(&"card_label",str(spec[3])+"钥匙卡")
 		else:
-			door.starts_locked=not (debug_factory or capture_mode)
+			door.starts_locked=not debug_factory
 			door.lock_kind=Loot.room_lock_id(spec[3])
 		door.position=MapFloor.world(spec[0],spec[1])
 		door.rotation=PI/2 if spec[2] else 0.0

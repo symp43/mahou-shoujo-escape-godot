@@ -29,7 +29,7 @@ func _radius(rect: Rect2) -> float:
 
 func sync_exploration(viewport := view()) -> void:
 	room.sync(viewport)
-	var level: int = actor.body.blindfold_level
+	var level: int = 0 if is_instance_valid(room.view_observer) else actor.body.blindfold_level
 	if room.revision == _recorded_revision and level == _recorded_level:
 		return
 	_recorded_revision = room.revision
@@ -162,7 +162,7 @@ func _process(_delta: float) -> void:
 	var viewport := view()
 	sync_exploration(viewport)
 	room.memory.upload()
-	var level: int = actor.body.blindfold_level
+	var level: int = 0 if is_instance_valid(room.view_observer) else actor.body.blindfold_level
 	visible = level > 0
 	if visible:
 		if level != _last_level or room.revision != _last_revision:

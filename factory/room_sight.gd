@@ -27,6 +27,8 @@ var _wall_count := 0
 var _view_dirty := true
 var _view := Rect2()
 var _eye := Vector2.INF
+## Optional rendering observer. Gameplay actor remains the original Player.
+var view_observer: Node2D
 var revision := 0
 var cover_revision := 0
 @onready var actor: Node2D = $"../Player"
@@ -104,7 +106,7 @@ func view() -> Rect2:
 	return get_canvas_transform().affine_inverse() * Playfield.rect(get_viewport_rect().size)
 
 func sync(viewport := view()) -> void:
-	var eye := actor.global_position
+	var eye := view_observer.global_position if is_instance_valid(view_observer) else actor.global_position
 	if not _view_dirty and viewport == _view and eye == _eye:
 		return
 	_view_dirty = false
@@ -184,6 +186,16 @@ func _visible_parts(eye: Vector2, outline: PackedVector2Array, record_shadows: b
 	return parts.pieces
 
 func sees(point: Vector2) -> bool:
+	if is_instance_valid(view_observer):
+		# Original interactions still use the player's own line of sight.
+		var origin := actor.global_position
+		var bounds := Rect2(origin - Vector2.ONE * 32.0, Vector2.ONE * 64.0)
+		if not bounds.has_point(point):
+			return false
+		for part in _visible_parts(origin, Shapes.rectangle(bounds), false):
+			if Geometry2D.is_point_in_polygon(point, part):
+				return true
+		return false
 	sync()
 	return _view.has_point(point) and contains_exposed_point(point)
 
