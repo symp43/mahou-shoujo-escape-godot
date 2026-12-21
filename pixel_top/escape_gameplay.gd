@@ -7,12 +7,16 @@ const AccessDoor := preload("res://factory/access_door.gd")
 const Hinge := preload("res://factory/hinged_door.gd")
 const Slide := preload("res://factory/door.gd")
 const Track := preload("res://cabinet_track.gd")
+enum Mission { SEARCH_MONITOR_CARD, ENTER_MONITOR_ROOM, SEARCH_EXIT_CARD, ESCAPE }
+var mission := Mission.SEARCH_MONITOR_CARD
+var monitor_door
+var monitor_safe
+var entered_monitor := false
 var stage
 var target_box
 var target_spring
 var active_door
 var searched := {}
-var wanted := {}
 var monitor_card: StringName
 var exit_card: StringName
 var goal := Vector2.ZERO
@@ -35,13 +39,12 @@ func setup(factory) -> void:
 	for door in stage.get_node("Doors").get_children():
 		if door is AccessDoor and door.get_meta(&"room", "") == "监控室":
 			monitor_card = door.access_code
-		elif not door is AccessDoor and door.starts_locked:
-			wanted[door.lock_kind] = true
+			monitor_door = door
 	for box in stage.containers:
+		# The original loot generator places the exit card in the ordinary
+		# monitoring-room safe. PIN vaults have a separate stock pool.
 		if box.room == "监控室" and box.kind == "safe" and box.passcode.is_empty():
-			wanted[box.door.lock_kind] = true
-	wanted[monitor_card] = true
-	wanted[exit_card] = true
+			monitor_safe = box
 
 func _has(code: StringName) -> bool:
 	if code == &"":
@@ -58,6 +61,40 @@ func _has_lock(door) -> bool:
 		if item and item.opens_lock(door.lock_kind):
 			return true
 	return false
+
+func _advance_mission() -> void:
+	if stage.get_node("Floor").location_at(stage.player.global_position) == "监控室":
+		entered_monitor = true
+	var next := mission
+	match mission:
+		Mission.SEARCH_MONITOR_CARD:
+			if _has(monitor_card): next = Mission.ENTER_MONITOR_ROOM
+		Mission.ENTER_MONITOR_ROOM:
+			if entered_monitor: next = Mission.SEARCH_EXIT_CARD
+		Mission.SEARCH_EXIT_CARD:
+			if _has(exit_card): next = Mission.ESCAPE
+	if next != mission:
+		mission = next
+		target_box = null
+		target_spring = null
+		_retry = 0.5
+		_search_item = null
+		_search_time = 0.0
+	ready_to_exit = mission == Mission.ESCAPE
+	if mission == Mission.ENTER_MONITOR_ROOM and is_instance_valid(monitor_door):
+		# Aim beyond the reader so the original door interaction can run.
+		goal = monitor_door.to_global(Vector2(0, monitor_door.room_side * 36.0))
+	elif mission == Mission.ESCAPE:
+		goal = stage._escape_goal
+
+func _search_key() -> StringName:
+	if mission == Mission.SEARCH_MONITOR_CARD:
+		return monitor_card
+	if mission == Mission.SEARCH_EXIT_CARD and is_instance_valid(monitor_safe):
+		if monitor_safe.door.has_lock and not _has_lock(monitor_safe.door):
+			return monitor_safe.door.lock_kind
+		return exit_card
+	return &""
 
 func _discard_used_keys() -> void:
 	for slot in Actor.Inventory.Slot.values():
@@ -81,6 +118,8 @@ func _discard_used_keys() -> void:
 func _approach(door) -> Vector2:
 	var side: int = door.handle_side_toward(stage.player.global_position)
 	var at: Vector2 = door.interaction_point(side) + door.face_normal() * side * 7.0
+	if door is Track:
+		at += door.face_normal() * side * 5.0
 	if door is Slide and not door is AccessDoor and not door.has_lock:
 		at += door.face_normal() * side * 3.0
 	return at
@@ -124,25 +163,34 @@ func _route_cost(at: Vector2) -> float:
 
 func _choose_box() -> void:
 	var candidates: Array = []
+	var need_safe_key: bool = (mission == Mission.SEARCH_EXIT_CARD
+		and is_instance_valid(monitor_safe) and monitor_safe.door.has_lock
+		and not _has_lock(monitor_safe.door))
 	for box in stage.containers:
 		if searched.has(box) or _failed.has(box) or not box.passcode.is_empty():
+			continue
+		if mission == Mission.SEARCH_MONITOR_CARD:
+			if box.room == "监控室" or box.door.has_lock:
+				continue
+		elif mission == Mission.SEARCH_EXIT_CARD:
+			if need_safe_key:
+				if box.room == "监控室" or box.door.has_lock:
+					continue
+			elif box != monitor_safe:
+				continue
+		else:
 			continue
 		var door = box.door
 		if door.has_lock and not _has_lock(door):
 			continue
 		var at := _approach(door)
 		var priority: float = stage.player.global_position.distance_squared_to(at)
-		# The original mission identifies the monitoring-room safe.
-		if box.room == "监控室" and box.kind == "safe" and _has(monitor_card):
-			priority *= 0.05
 		candidates.append({"box": box, "at": at, "score": priority})
 	candidates.sort_custom(func(a, b): return a.score < b.score)
 	var best := INF
 	var tested := 0
 	for candidate in candidates:
 		var cost := _route_cost(candidate.at)
-		if candidate.box.room == "监控室" and candidate.box.kind == "safe" and _has(monitor_card):
-			cost *= 0.05
 		if cost < best:
 			best = cost
 			target_box = candidate.box
@@ -264,15 +312,22 @@ func _drive_map_door(delta: float) -> Vector2:
 		_release()
 		return goal
 	if door.is_gripped():
-		if door is Slide:
-			if door.slide > _pull_progress + 0.01:
-				_pull_progress = door.slide
+		if door is Slide or door is Track:
+			var progress: float = door.slide if door is Slide else door.progress
+			if progress > _pull_progress + 0.01:
+				_pull_progress = progress
 				_pull_stall = 0.0
 			else:
 				_pull_stall += delta
 			if _pull_stall > 0.8:
 				door.release_grip()
 				_pull_stall = 0.0
+				if is_instance_valid(target_box) and target_box.door == door:
+					_failed[target_box] = true
+					target_box = null
+					_release()
+					_retry = 0.5
+					return player.global_position
 				return _approach(door)
 		_open_grip(door, delta)
 		return player.global_position
@@ -324,15 +379,14 @@ func update(delta: float, waypoint: Vector2) -> Vector2:
 	if _cleanup_left <= 0.0 and not active_door and stage._hold_slot < 0 and not stage.player.busy_for_spell():
 		_discard_used_keys()
 		_cleanup_left = 1.0
-	if _has(exit_card):
-		ready_to_exit = true
-		target_box = null
-		goal = stage._escape_goal
+	_advance_mission()
 	if not active_door:
 		_door_near(waypoint)
 	if active_door:
 		return _drive_map_door(delta)
 	if ready_to_exit:
+		return goal
+	if mission == Mission.ENTER_MONITOR_ROOM:
 		return goal
 	if is_instance_valid(target_spring):
 		if stage.player.mana >= 60.0 or target_spring.remaining <= 0.0:
@@ -376,7 +430,10 @@ func update(delta: float, waypoint: Vector2) -> Vector2:
 				if not stage.player.casting and stage.player.recast_block(Actor.UNLOCK).is_empty():
 					stage.player.cast_spell(Actor.UNLOCK, &"", door)
 			return _approach(door)
-		if stage.player.global_position.distance_to(_approach(door)) > 3.5:
+		# Sliding cabinet fronts need room for the actor to move along the rail.
+		var approach_distance: float = stage.player.global_position.distance_to(_approach(door))
+		var clear_track: bool = not door is Track or (stage.player.global_position - door.handle_toward(stage.player.global_position)).dot(door.face_normal()) >= 9.0
+		if approach_distance > 5.5 or not clear_track:
 			return _approach(door)
 		active_door = door
 		if _open_grip(door, delta):
@@ -390,7 +447,7 @@ func update(delta: float, waypoint: Vector2) -> Vector2:
 		return at
 	var found = null
 	for item in box.loot:
-		if wanted.has(item.key_for) and not _has(item.key_for):
+		if item.key_for == _search_key() and item.key_for != &"" and not _has(item.key_for):
 			found = item
 			break
 	if not found:
